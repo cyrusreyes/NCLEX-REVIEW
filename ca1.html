@@ -10923,426 +10923,680 @@
   
 
 // --- QUIZ STATE VARIABLES ---
-  let currentQuizQuestions = [];
-  let currentQuestionIndex = 0;
-  let score = 0;
-  let isAnswered = false;
-  let userAnswers = []; 
-  let flaggedQuestions = []; 
-  
-  // Timer variables
-  let timerInterval;
-  let timerDuration = 0;
-  let timeLeft = 0;
+// --- QUIZ STATE VARIABLES ---
 
-  // --- INITIALIZE APP ON LOAD ---
-  window.onload = function() {
-    loadScoreHistory();
-    // Listen for dark mode toggle from parent window
-    if(localStorage.getItem('nle_darkMode') === 'true') {
-      document.body.classList.add('dark-mode');
-    }
-  };
+let selectedAnswers = new Set();
 
-  // Listen for dark mode changes in the main window
-  window.addEventListener('storage', function(e) {
-    if(e.key === 'nle_darkMode') {
-        if(e.newValue === 'true') {
-            document.body.classList.add('dark-mode');
-        } else {
-            document.body.classList.remove('dark-mode');
-        }
-    }
-  });
+let currentQuizQuestions = [];
 
-  // --- PREVENT ACCIDENTAL RELOADS ---
-  window.onbeforeunload = function() {
-    const quizScreen = document.getElementById('quiz-screen');
-    if (!quizScreen.classList.contains('hidden')) {
-      return "You have an active exam. Are you sure you want to leave? Your progress will be lost.";
-    }
-  };
+let currentQuestionIndex = 0;
 
-  // --- SCORE HISTORY LOGIC ---
-  function saveScore(category, finalScore, totalItems) {
-    let history = JSON.parse(localStorage.getItem('ca1_score_history')) || [];
-    const date = new Date().toLocaleDateString();
-    
-    history.unshift({ category: category, score: finalScore, total: totalItems, date: date }); 
-    if (history.length > 5) history.pop(); 
-    
-    localStorage.setItem('ca1_score_history', JSON.stringify(history));
-    loadScoreHistory();
-  }
+let score = 0;
 
-  function loadScoreHistory() {
-    let history = JSON.parse(localStorage.getItem('ca1_score_history')) || [];
-    const list = document.getElementById('score-history-list');
-    if(!list) return;
-    
-    list.innerHTML = '';
-    if(history.length === 0) {
-      list.innerHTML = '<li>No past exams yet. Take a quiz to see your history!</li>';
-      return;
-    }
-    
-    history.forEach(item => {
-      let percentage = Math.round((item.score / item.total) * 100);
-      list.innerHTML += `<li><strong>${item.date}</strong> | ${item.category} | <strong>${item.score}/${item.total} (${percentage}%)</strong></li>`;
-    });
-  }
+let isAnswered = false;
 
-  function clearHistory() {
-    const confirmClear = confirm("Are you sure you want to delete all your past CA 1 scores? This cannot be undone.");
-    if (confirmClear) {
-      localStorage.removeItem('ca1_score_history');
-      loadScoreHistory(); 
-    }
-  }
+let userAnswers = [];
 
-  // --- START THE QUIZ ---
-  function startQuiz() {
-    const category = document.getElementById('category-select').value;
-    const limit = document.getElementById('item-limit-select').value;
-    
-    timerDuration = parseInt(document.getElementById('timer-select').value);
+let flaggedQuestions = [];
 
-    let filtered = allQuestions.filter(q => q.category === category);
-    if(filtered.length === 0) {
-        filtered = [...allQuestions];
-    }
-    
-    filtered.sort(() => Math.random() - 0.5);
 
-    if (limit !== 'all') {
-      currentQuizQuestions = filtered.slice(0, parseInt(limit));
-    } else {
-      currentQuizQuestions = filtered;
-    }
+// Timer variables
 
-    if (currentQuizQuestions.length === 0) {
-      alert("No questions found for this category.");
-      return;
-    }
+let timerInterval;
 
-    currentQuestionIndex = 0;
-    score = 0;
-    userAnswers = []; 
-    flaggedQuestions = []; 
+let timerDuration = 0;
 
-    document.getElementById('home-screen').classList.add('hidden');
-    document.getElementById('quiz-screen').classList.remove('hidden');
+let timeLeft = 0;
 
-    loadQuestion();
-  }
 
-  // --- LOAD A QUESTION (WITH SATA SUPPORT) ---
-  function loadQuestion() {
-    isAnswered = false; 
-    const q = currentQuizQuestions[currentQuestionIndex];
-    const isSATA = Array.isArray(q.correctAnswer);
-    
-    document.getElementById('progress-tracker').innerText = `Question ${currentQuestionIndex + 1} of ${currentQuizQuestions.length}`;
-    const progressPercent = ((currentQuestionIndex) / currentQuizQuestions.length) * 100;
-    document.getElementById('progress-bar').style.width = `${progressPercent}%`;
 
-    // Append instructional text for SATA questions
-    let questionText = q.question;
-    if (isSATA && !questionText.includes("Select All That Apply")) {
-        questionText += " (Select All That Apply)";
-    }
-    document.getElementById('question-text').innerText = questionText;
-    document.getElementById('flag-checkbox').checked = !!flaggedQuestions[currentQuestionIndex];
-    
-    const optionsContainer = document.getElementById('options-container');
-    optionsContainer.innerHTML = ''; 
-    
-    let optionsWithIndex = q.options.map((opt, index) => {
-      let cleanText = opt.replace(/^[A-Z]\.\s*/, '');
-      return { text: cleanText, originalIndex: index };
-    });
+// --- INITIALIZE APP ON LOAD ---
 
-    optionsWithIndex.sort(() => Math.random() - 0.5);
+window.onload = function() {
 
-    const inputType = isSATA ? 'checkbox' : 'radio';
+loadScoreHistory();
 
-    optionsWithIndex.forEach((optionObj) => {
-      const label = document.createElement('label');
-      label.id = `label-${optionObj.originalIndex}`; 
-      
-      const input = document.createElement('input');
-      input.type = inputType;
-      input.name = 'option';
-      input.value = optionObj.originalIndex;
-      
-      // Auto-submit only for single-choice radio buttons
-      if (!isSATA) {
-        input.onclick = () => submitAnswer(); 
-      }
-      
-      label.appendChild(input);
-      label.appendChild(document.createTextNode(optionObj.text));
-      optionsContainer.appendChild(label);
-    });
+// Check if user previously set dark mode
 
-    // Add a Submit button explicitly for SATA questions
-    if (isSATA) {
-      const submitBtn = document.createElement('button');
-      submitBtn.innerText = 'Submit Answer';
-      submitBtn.id = 'sata-submit-btn';
-      submitBtn.className = 'btn'; // Adjust to match your CSS classes
-      submitBtn.style.marginTop = '15px';
-      submitBtn.style.display = 'block';
-      submitBtn.onclick = () => submitAnswer();
-      optionsContainer.appendChild(submitBtn);
-    }
-    
-    const rationaleBox = document.createElement('div');
-    rationaleBox.id = 'rationale-container';
-    rationaleBox.className = 'rationale-box hidden';
-    optionsContainer.appendChild(rationaleBox);
+if(localStorage.getItem('nle_darkMode') === 'true') {
 
-    document.getElementById('back-btn').style.display = currentQuestionIndex === 0 ? 'none' : 'inline-block';
-    document.getElementById('next-btn').innerText = currentQuestionIndex === currentQuizQuestions.length - 1 ? 'Finish Exam' : 'Next';
-    document.getElementById('next-btn').style.display = 'none'; 
+document.body.classList.add('dark-mode');
 
-    startTimer();
-  }
+}
 
-  // --- FLAG LOGIC ---
-  function toggleFlag() {
-    flaggedQuestions[currentQuestionIndex] = document.getElementById('flag-checkbox').checked;
-  }
+};
 
-  // --- TIMER LOGIC ---
-  function startTimer() {
-    clearInterval(timerInterval); 
-    
-    if (timerDuration === 0) {
-      document.getElementById('timer-display').innerText = 'Untimed';
-      return;
-    }
 
-    timeLeft = timerDuration;
-    document.getElementById('timer-display').innerText = `Time: ${timeLeft}s`;
 
-    timerInterval = setInterval(() => {
-      timeLeft--;
-      document.getElementById('timer-display').innerText = `Time: ${timeLeft}s`;
+// --- PREVENT ACCIDENTAL RELOADS ---
 
-      if (timeLeft <= 0) {
-        clearInterval(timerInterval);
-        timeRanOut();
-      }
-    }, 1000);
-  }
+window.onbeforeunload = function() {
 
-  function timeRanOut() {
-    if (isAnswered) return;
-    isAnswered = true;
-    
-    const q = currentQuizQuestions[currentQuestionIndex];
-    const isSATA = Array.isArray(q.correctAnswer);
-    userAnswers[currentQuestionIndex] = isSATA ? [] : null; 
+const quizScreen = document.getElementById('quiz-screen');
 
-    const options = document.getElementsByName('option');
-    const rationaleBox = document.getElementById('rationale-container');
-    const sataBtn = document.getElementById('sata-submit-btn');
-    
-    options.forEach(opt => opt.disabled = true);
-    if (sataBtn) sataBtn.style.display = 'none';
-    
-    rationaleBox.classList.remove('hidden');
-    
-    const correctArray = isSATA ? q.correctAnswer : [q.correctAnswer];
-    const isDark = document.body.classList.contains('dark-mode');
+// Only warn them if the quiz screen is currently active
 
-    correctArray.forEach(val => {
-        let label = document.getElementById(`label-${val}`);
-        if(label) {
-            label.style.backgroundColor = '#d4edda';
-            if(isDark) label.style.color = '#121212';
-        }
-    });
+if (!quizScreen.classList.contains('hidden')) {
 
-    rationaleBox.innerHTML = `<div class="incorrect-text" style="color: #c0392b;">Time is up!</div>${q.rationale}`;
-    document.getElementById('next-btn').style.display = 'inline-block';
-  }
+return "You have an active exam. Are you sure you want to leave? Your progress will be lost.";
 
-  // --- INSTANT FEEDBACK LOGIC (SATA INTEGRATED) ---
-  function submitAnswer() {
-    if (isAnswered) return; 
-    
-    const q = currentQuizQuestions[currentQuestionIndex];
-    const isSATA = Array.isArray(q.correctAnswer);
-    const selectedInputs = document.querySelectorAll('input[name="option"]:checked');
+}
 
-    if (isSATA && selectedInputs.length === 0) {
-        alert("Please select at least one option.");
-        return;
-    }
+};
 
-    isAnswered = true;
-    clearInterval(timerInterval); 
-    
-    let selectedValues = Array.from(selectedInputs).map(opt => parseInt(opt.value));
-    let isCorrect = false;
 
-    if (isSATA) {
-      userAnswers[currentQuestionIndex] = selectedValues;
-      const correctAnswers = [...q.correctAnswer].sort((a, b) => a - b);
-      selectedValues.sort((a, b) => a - b);
-      isCorrect = selectedValues.length === correctAnswers.length &&
-                  selectedValues.every((val, index) => val === correctAnswers[index]);
-    } else {
-      userAnswers[currentQuestionIndex] = selectedValues[0];
-      isCorrect = selectedValues[0] === q.correctAnswer;
-    }
 
-    if (isCorrect) score++;
+// --- DARK MODE TOGGLE ---
 
-    const options = document.getElementsByName('option');
-    options.forEach(opt => opt.disabled = true);
+function toggleDarkMode() {
 
-    const sataBtn = document.getElementById('sata-submit-btn');
-    if (sataBtn) sataBtn.style.display = 'none';
+document.body.classList.toggle('dark-mode');
 
-    const rationaleBox = document.getElementById('rationale-container');
-    rationaleBox.classList.remove('hidden');
-    
-    const isDark = document.body.classList.contains('dark-mode');
-    const correctArray = isSATA ? q.correctAnswer : [q.correctAnswer];
-    const selectedArray = isSATA ? selectedValues : [selectedValues[0]];
+const isDark = document.body.classList.contains('dark-mode');
 
-    // Highlight correct answers green
-    correctArray.forEach(val => {
-        let label = document.getElementById(`label-${val}`);
-        if(label) {
-            label.style.backgroundColor = '#d4edda'; 
-            if(isDark) label.style.color = '#121212';
-        }
-    });
+localStorage.setItem('nle_darkMode', isDark);
 
-    // Highlight incorrect selections red
-    selectedArray.forEach(val => {
-        if (!correctArray.includes(val)) {
-            let label = document.getElementById(`label-${val}`);
-            if(label) {
-                label.style.backgroundColor = '#f8d7da'; 
-                if(isDark) label.style.color = '#121212';
-            }
-        }
-    });
+}
 
-    if (isCorrect) {
-      rationaleBox.innerHTML = `<div class="correct-text">Correct!</div>${q.rationale}`;
-    } else {
-      rationaleBox.innerHTML = `<div class="incorrect-text">Incorrect.</div>${q.rationale}`;
-    }
-    
-    document.getElementById('next-btn').style.display = 'inline-block';
-  }
 
-  // --- NAVIGATION CONTROLS ---
-  function nextQuestion() {
-    if (currentQuestionIndex < currentQuizQuestions.length - 1) {
-      currentQuestionIndex++;
-      loadQuestion();
-    } else {
-      showResults();
-    }
-  }
 
-  function prevQuestion() {
-    if (currentQuestionIndex > 0) {
-      currentQuestionIndex--;
-      loadQuestion();
-    }
-  }
+// --- TAB NAVIGATION ---
 
-  function quitQuiz() {
-    const confirmQuit = confirm("Are you sure you want to quit the exam early?");
-    if (confirmQuit) {
-      clearInterval(timerInterval);
-      showResults(); 
-    }
-  }
+function switchTab(tabId) {
 
-  // --- RESULTS AND RESTART (SATA FORMATTING ADDED) ---
-  function showResults() {
-    clearInterval(timerInterval);
-    document.getElementById('progress-bar').style.width = `100%`;
+document.getElementById('ca1-screen').classList.add('hidden');
 
-    document.getElementById('quiz-screen').classList.add('hidden');
-    document.getElementById('result-screen').classList.remove('hidden');
-    
-    let questionsReached = currentQuestionIndex + 1;
-    if (currentQuestionIndex === currentQuizQuestions.length - 1 && isAnswered) {
-        questionsReached = currentQuizQuestions.length;
-    }
-    
-    document.getElementById('score-display').innerText = `Your Score: ${score}/${questionsReached}`;
+document.getElementById('ca2-screen').classList.add('hidden');
 
-    const category = document.getElementById('category-select').value;
-    saveScore(category, score, questionsReached);
+document.getElementById('nle-exam-container').classList.add('hidden');
 
-    const reviewContainer = document.getElementById('review-container');
-    reviewContainer.innerHTML = ''; 
 
-    for (let index = 0; index < questionsReached; index++) {
-      const q = currentQuizQuestions[index];
-      const userAnswer = userAnswers[index];
-      const isSATA = Array.isArray(q.correctAnswer);
-      const isFlagged = flaggedQuestions[index]; 
-      let isCorrect = false;
 
-      let cleanUserAnswer = 'Time ran out / Skipped';
-      let cleanCorrectAnswer = '';
+if (tabId === 'ca1') {
 
-      if (isSATA) {
-          const correctAnswers = [...q.correctAnswer].sort((a,b) => a - b);
-          cleanCorrectAnswer = correctAnswers.map(val => `<br>• ${q.options[val].replace(/^[A-Z]\.\s*/, '')}`).join('');
-          
-          if (Array.isArray(userAnswer) && userAnswer.length > 0) {
-              const sortedUser = [...userAnswer].sort((a,b) => a - b);
-              isCorrect = sortedUser.length === correctAnswers.length &&
-                          sortedUser.every((val, i) => val === correctAnswers[i]);
-              cleanUserAnswer = sortedUser.map(val => `<br>• ${q.options[val].replace(/^[A-Z]\.\s*/, '')}`).join('');
-          }
-      } else {
-          cleanCorrectAnswer = q.options[q.correctAnswer].replace(/^[A-Z]\.\s*/, '');
-          if (userAnswer !== undefined && userAnswer !== null) {
-              isCorrect = userAnswer === q.correctAnswer;
-              cleanUserAnswer = q.options[userAnswer].replace(/^[A-Z]\.\s*/, '');
-          }
-      }
-      
-      const flagStyle = isFlagged ? (document.body.classList.contains('dark-mode') ? 'background-color: #524722;' : 'background-color: #fff8e1;') : '';
+document.getElementById('ca1-screen').classList.remove('hidden');
 
-      let reviewHTML = `
-        <div class="result-item" style="border-left: 5px solid ${isCorrect ? '#27ae60' : '#c0392b'}; ${flagStyle}">
-          <h3 style="margin-top: 0;">
-            Question ${index + 1} 
-            ${isFlagged ? '<span style="color: #e67e22; font-size: 16px;">🚩 (Flagged for Review)</span>' : ''}
-          </h3>
-          <p><strong>${q.question}</strong></p>
-          <p style="color: ${isCorrect ? '#27ae60' : '#e74c3c'};">
-            <strong>Your Answer:</strong> ${cleanUserAnswer}
-          </p>
-          ${!isCorrect ? `<p style="color: #27ae60;"><strong>Correct Answer:</strong> ${cleanCorrectAnswer}</p>` : ''}
-          <div class="rationale-box" style="display: block;">
-            <strong>Rationale:</strong> ${q.rationale}
-          </div>
-        </div>
-      `;
-      reviewContainer.innerHTML += reviewHTML;
-    }
-  }
+} else if (tabId === 'ca2') {
 
-  function restartQuiz() {
-    document.getElementById('result-screen').classList.add('hidden');
-    document.getElementById('home-screen').classList.remove('hidden');
-    document.getElementById('progress-bar').style.width = `0%`;
+document.getElementById('ca2-screen').classList.remove('hidden');
+
+} else if (tabId === 'home') {
+
+document.getElementById('nle-exam-container').classList.remove('hidden');
+
+}
+
+}
+
+
+
+// --- SCORE HISTORY LOGIC ---
+
+function saveScore(category, finalScore, totalItems) {
+
+let history = JSON.parse(localStorage.getItem('nle_score_history')) || [];
+
+const date = new Date().toLocaleDateString();
+
+
+// Add new score to the beginning of the array
+
+history.unshift({ category: category, score: finalScore, total: totalItems, date: date });
+
+
+// Keep only the last 5 exams to prevent clutter
+
+if (history.length > 5) history.pop();
+
+
+localStorage.setItem('nle_score_history', JSON.stringify(history));
+
+loadScoreHistory();
+
+}
+
+// --- CLEAR SCORE HISTORY LOGIC ---
+
+function clearHistory() {
+
+const confirmClear = confirm("Are you sure you want to delete all your past scores? This cannot be undone.");
+
+if (confirmClear) {
+
+localStorage.removeItem('nle_score_history');
+
+loadScoreHistory(); // Refreshes the display immediately
+
+}
+
+}
+
+function loadScoreHistory() {
+
+let history = JSON.parse(localStorage.getItem('nle_score_history')) || [];
+
+const list = document.getElementById('score-history-list');
+
+if(!list) return;
+
+
+list.innerHTML = '';
+
+if(history.length === 0) {
+
+list.innerHTML = '<li>No past exams yet. Take a quiz to see your history!</li>';
+
+return;
+
+}
+
+
+history.forEach(item => {
+
+let percentage = Math.round((item.score / item.total) * 100);
+
+list.innerHTML += `<li><strong>${item.date}</strong> | ${item.category} | <strong>${item.score}/${item.total} (${percentage}%)</strong></li>`;
+
+});
+
+}
+
+
+
+// --- START THE QUIZ ---
+
+function startQuiz() {
+
+const category = document.getElementById('category-select').value;
+
+const limit = document.getElementById('item-limit-select').value;
+
+
+timerDuration = parseInt(document.getElementById('timer-select').value);
+
+
+
+let filtered = allQuestions.filter(q => q.category === category);
+
+filtered.sort(() => Math.random() - 0.5);
+
+
+
+if (limit !== 'all') {
+
+currentQuizQuestions = filtered.slice(0, parseInt(limit));
+
+} else {
+
+currentQuizQuestions = filtered;
+
+}
+
+
+
+if (currentQuizQuestions.length === 0) {
+
+alert("No questions found for this category.");
+
+return;
+
+}
+
+
+
+currentQuestionIndex = 0;
+
+score = 0;
+
+userAnswers = [];
+
+flaggedQuestions = [];
+
+
+
+document.getElementById('home-screen').classList.add('hidden');
+
+document.getElementById('quiz-screen').classList.remove('hidden');
+
+
+
+loadQuestion();
+
+}
+
+
+
+// --- LOAD A QUESTION (WITH SHUFFLER & PROGRESS BAR) ---
+
+function loadQuestion() {
+
+isAnswered = false;
+
+const q = currentQuizQuestions[currentQuestionIndex];
+
+
+// Update text tracker and visual progress bar
+
+document.getElementById('progress-tracker').innerText = `Question ${currentQuestionIndex + 1} of ${currentQuizQuestions.length}`;
+
+const progressPercent = ((currentQuestionIndex) / currentQuizQuestions.length) * 100;
+
+document.getElementById('progress-bar').style.width = `${progressPercent}%`;
+
+
+
+// Update Question text and flag status
+
+document.getElementById('question-text').innerText = q.question;
+
+document.getElementById('flag-checkbox').checked = !!flaggedQuestions[currentQuestionIndex];
+
+
+const optionsContainer = document.getElementById('options-container');
+
+optionsContainer.innerHTML = '';
+
+
+// Clean prefixes and prepare options for shuffling
+
+let optionsWithIndex = q.options.map((opt, index) => {
+
+let cleanText = opt.replace(/^[A-Z]\.\s*/, '');
+
+return { text: cleanText, originalIndex: index };
+
+});
+
+
+
+// Shuffle the options
+
+optionsWithIndex.sort(() => Math.random() - 0.5);
+
+
+
+// Generate Radio Buttons using the shuffled array
+
+optionsWithIndex.forEach((optionObj) => {
+
+const label = document.createElement('label');
+
+label.id = `label-${optionObj.originalIndex}`;
+
+
+const radio = document.createElement('input');
+
+radio.type = 'radio';
+
+radio.name = 'option';
+
+radio.value = optionObj.originalIndex;
+
+
+radio.onclick = () => checkAnswer(optionObj.originalIndex);
+
+
+label.appendChild(radio);
+
+label.appendChild(document.createTextNode(optionObj.text));
+
+optionsContainer.appendChild(label);
+
+});
+
+
+const rationaleBox = document.createElement('div');
+
+rationaleBox.id = 'rationale-container';
+
+rationaleBox.className = 'rationale-box hidden';
+
+optionsContainer.appendChild(rationaleBox);
+
+
+
+document.getElementById('back-btn').style.display = currentQuestionIndex === 0 ? 'none' : 'inline-block';
+
+document.getElementById('next-btn').innerText = currentQuestionIndex === currentQuizQuestions.length - 1 ? 'Finish Exam' : 'Next';
+
+document.getElementById('next-btn').style.display = 'none';
+
+
+
+startTimer();
+
+}
+
+
+
+// --- FLAG LOGIC ---
+
+function toggleFlag() {
+
+flaggedQuestions[currentQuestionIndex] = document.getElementById('flag-checkbox').checked;
+
+}
+
+
+
+// --- TIMER LOGIC ---
+
+function startTimer() {
+
+clearInterval(timerInterval);
+
+
+if (timerDuration === 0) {
+
+document.getElementById('timer-display').innerText = 'Untimed';
+
+return;
+
+}
+
+
+
+timeLeft = timerDuration;
+
+document.getElementById('timer-display').innerText = `Time: ${timeLeft}s`;
+
+
+
+timerInterval = setInterval(() => {
+
+timeLeft--;
+
+document.getElementById('timer-display').innerText = `Time: ${timeLeft}s`;
+
+
+
+if (timeLeft <= 0) {
+
+clearInterval(timerInterval);
+
+timeRanOut();
+
+}
+
+}, 1000);
+
+}
+
+
+
+function timeRanOut() {
+
+if (isAnswered) return;
+
+isAnswered = true;
+
+userAnswers[currentQuestionIndex] = null;
+
+
+
+const q = currentQuizQuestions[currentQuestionIndex];
+
+const options = document.getElementsByName('option');
+
+const rationaleBox = document.getElementById('rationale-container');
+
+
+options.forEach(opt => opt.disabled = true);
+
+
+rationaleBox.classList.remove('hidden');
+
+document.getElementById(`label-${q.correctAnswer}`).style.backgroundColor = '#d4edda';
+
+rationaleBox.innerHTML = `<div class="incorrect-text" style="color: #c0392b;">Time is up!</div>${q.rationale}`;
+
+
+// Ensure the text reads easily in dark mode
+
+if(document.body.classList.contains('dark-mode')){
+
+document.getElementById(`label-${q.correctAnswer}`).style.color = '#121212';
+
+}
+
+
+
+document.getElementById('next-btn').style.display = 'inline-block';
+
+}
+
+
+
+// --- INSTANT FEEDBACK LOGIC ---
+
+function checkAnswer(selectedIndex) {
+
+if (isAnswered) return;
+
+isAnswered = true;
+
+clearInterval(timerInterval);
+
+
+userAnswers[currentQuestionIndex] = selectedIndex;
+
+
+
+const q = currentQuizQuestions[currentQuestionIndex];
+
+const options = document.getElementsByName('option');
+
+const rationaleBox = document.getElementById('rationale-container');
+
+
+options.forEach(opt => opt.disabled = true);
+
+rationaleBox.classList.remove('hidden');
+
+
+const isDark = document.body.classList.contains('dark-mode');
+
+
+
+if (selectedIndex === q.correctAnswer) {
+
+score++;
+
+document.getElementById(`label-${selectedIndex}`).style.backgroundColor = '#d4edda';
+
+if(isDark) document.getElementById(`label-${selectedIndex}`).style.color = '#121212';
+
+rationaleBox.innerHTML = `<div class="correct-text">Correct!</div>${q.rationale}`;
+
+} else {
+
+document.getElementById(`label-${selectedIndex}`).style.backgroundColor = '#f8d7da';
+
+document.getElementById(`label-${q.correctAnswer}`).style.backgroundColor = '#d4edda';
+
+if(isDark) {
+
+document.getElementById(`label-${selectedIndex}`).style.color = '#121212';
+
+document.getElementById(`label-${q.correctAnswer}`).style.color = '#121212';
+
+}
+
+rationaleBox.innerHTML = `<div class="incorrect-text">Incorrect.</div>${q.rationale}`;
+
+}
+
+
+document.getElementById('next-btn').style.display = 'inline-block';
+
+}
+
+
+
+// --- NAVIGATION CONTROLS ---
+
+function nextQuestion() {
+
+if (currentQuestionIndex < currentQuizQuestions.length - 1) {
+
+currentQuestionIndex++;
+
+loadQuestion();
+
+} else {
+
+showResults();
+
+}
+
+}
+
+
+
+function prevQuestion() {
+
+if (currentQuestionIndex > 0) {
+
+currentQuestionIndex--;
+
+loadQuestion();
+
+}
+
+}
+
+
+
+function quitQuiz() {
+
+const confirmQuit = confirm("Are you sure you want to quit the exam early?");
+
+if (confirmQuit) {
+
+clearInterval(timerInterval);
+
+showResults();
+
+}
+
+}
+
+
+
+// --- RESULTS AND RESTART ---
+
+function showResults() {
+
+clearInterval(timerInterval);
+
+
+// Push the progress bar to 100% at the end
+
+document.getElementById('progress-bar').style.width = `100%`;
+
+
+
+document.getElementById('quiz-screen').classList.add('hidden');
+
+document.getElementById('result-screen').classList.remove('hidden');
+
+
+let questionsReached = currentQuestionIndex + 1;
+
+if (currentQuestionIndex === currentQuizQuestions.length - 1 && isAnswered) {
+
+questionsReached = currentQuizQuestions.length;
+
+}
+
+
+document.getElementById('score-display').innerText = `Your Score: ${score}/${questionsReached}`;
+
+
+
+// Save the score to the dashboard history
+
+const category = document.getElementById('category-select').value;
+
+saveScore(category, score, questionsReached);
+
+
+
+const reviewContainer = document.getElementById('review-container');
+
+reviewContainer.innerHTML = '';
+
+
+
+for (let index = 0; index < questionsReached; index++) {
+
+const q = currentQuizQuestions[index];
+
+const userAnswer = userAnswers[index];
+
+const isCorrect = userAnswer === q.correctAnswer;
+
+const isFlagged = flaggedQuestions[index];
+
+
+const cleanUserAnswer = userAnswer !== undefined && userAnswer !== null ? q.options[userAnswer].replace(/^[A-Z]\.\s*/, '') : 'Time ran out / Skipped';
+
+const cleanCorrectAnswer = q.options[q.correctAnswer].replace(/^[A-Z]\.\s*/, '');
+
+const flagStyle = isFlagged ? (document.body.classList.contains('dark-mode') ? 'background-color: #524722;' : 'background-color: #fff8e1;') : '';
+
+
+
+let reviewHTML = `
+
+<div class="result-item" style="border-left: 5px solid ${isCorrect ? '#27ae60' : '#c0392b'}; ${flagStyle}">
+
+<h3 style="margin-top: 0;">
+
+Question ${index + 1}
+
+${isFlagged ? '<span style="color: #e67e22; font-size: 16px;">🚩 (Flagged for Review)</span>' : ''}
+
+</h3>
+
+<p><strong>${q.question}</strong></p>
+
+<p style="color: ${isCorrect ? '#27ae60' : '#e74c3c'};">
+
+<strong>Your Answer:</strong> ${cleanUserAnswer}
+
+</p>
+
+${!isCorrect ? `<p style="color: #27ae60;"><strong>Correct Answer:</strong> ${cleanCorrectAnswer}</p>` : ''}
+
+<div class="rationale-box" style="display: block;">
+
+<strong>Rationale:</strong> ${q.rationale}
+
+</div>
+
+</div>
+
+`;
+
+reviewContainer.innerHTML += reviewHTML;
+
+}
+
+}
+
+
+
+function restartQuiz() {
+
+document.getElementById('result-screen').classList.add('hidden');
+
+document.getElementById('home-screen').classList.remove('hidden');
+
+// Reset progress bar visually
+
+document.getElementById('progress-bar').style.width = `0%`;
+
   }
 </script>
 </body>
